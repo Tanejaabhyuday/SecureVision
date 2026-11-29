@@ -1,0 +1,15 @@
+services:
+  trustpass:
+    build: .
+    ports:
+      - "127.0.0.1:3100:3100"
+    volumes:
+      - identities:/app/data
+    environment:
+      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3100}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      TRUST_PROXY: ${TRUST_PROXY:-0}
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+volumes:
+  identities:

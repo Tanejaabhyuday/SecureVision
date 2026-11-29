@@ -1,0 +1,7 @@
+Summary,Issue Type,Description
+Verify a passwordless identity,Task,Complete an email-code sign-in and enroll a WebAuthn passkey.
+Explain a sign-in decision,Task,Use the policy explorer to show the score and contribution of each signal.
+Enforce adaptive access,Task,Verify allow and deny outcomes and a second factor for medium risk.
+Restrict audit visibility,Task,Verify that members see only their events and administrators can review all accounts.
+Automate regression checks,Task,Run the unit and API suite and the Selenium sign-in walkthrough.
+Package the prototype,Task,Build a container and configure a push-triggered Jenkins pipeline.

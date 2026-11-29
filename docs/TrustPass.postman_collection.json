@@ -1,0 +1,101 @@
+{
+  "info": {
+    "name": "TrustPass local walkthrough",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3100"
+    },
+    {
+      "key": "email",
+      "value": "student@example.test"
+    },
+    {
+      "key": "code",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Check health",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/health",
+        "header": []
+      }
+    },
+    {
+      "name": "Request code",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/code/start",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Origin",
+            "value": "{{baseUrl}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"email\": \"{{email}}\"}"
+        }
+      }
+    },
+    {
+      "name": "Verify code",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/code/verify",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Origin",
+            "value": "{{baseUrl}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"code\": \"{{code}}\"}"
+        }
+      }
+    },
+    {
+      "name": "Read my activity",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/account",
+        "header": []
+      }
+    },
+    {
+      "name": "End session",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/logout",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Origin",
+            "value": "{{baseUrl}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        }
+      }
+    }
+  ]
+}

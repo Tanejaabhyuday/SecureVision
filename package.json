@@ -1,0 +1,32 @@
+{
+  "name": "trustpass-capstone",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "build": "esbuild client/main.jsx --bundle --minify --outfile=public/app.js",
+    "start": "npm run build && node server/start.js",
+    "inbox": "node server/inbox.js",
+    "test": "node --test tests/*.test.js",
+    "test:browser": "npm run build && node tests/browser.js"
+  },
+  "dependencies": {
+    "@simplewebauthn/browser": "^13.3.0",
+    "@simplewebauthn/server": "^13.3.3",
+    "cookie-parser": "^1.4.7",
+    "express": "^5.3.0",
+    "helmet": "^8.3.0",
+    "lucide-react": "^1.84.0",
+    "nodemailer": "^10.6.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "swagger-ui-express": "^5.0.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "selenium-webdriver": "^4.54.0"
+  }
+}
