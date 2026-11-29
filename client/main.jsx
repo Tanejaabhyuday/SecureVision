@@ -25,6 +25,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import AdminConsole from "./AdminConsole.jsx";
+import DeviceLink from "./DeviceLink.jsx";
 import { scoreRisk } from "../server/risk.js";
 
 async function api(path, data) {
@@ -224,7 +225,7 @@ function Policy() {
   );
 }
 
-function Login({ demo, demoAdmin, onSuccess }) {
+function Login({ demo, demoAdmin, codespacesDemo, onSuccess }) {
   const [screen, setScreen] = useState("start"),
     [email, setEmail] = useState(""),
     [code, setCode] = useState("");
@@ -358,7 +359,7 @@ function Login({ demo, demoAdmin, onSuccess }) {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />
-            {demo && <small>Local demo accounts use @example.test.</small>}
+            {demo && <small>Demo accounts use @example.test.</small>}
             <button className="primary" disabled={busy}>
               <Mail size={17} />
               Send code
@@ -387,8 +388,8 @@ function Login({ demo, demoAdmin, onSuccess }) {
             />
             {demo && (
               <small>
-                Read the local mailbox with <code>npm run inbox</code> in the
-                project terminal.
+                {codespacesDemo ? "In the Codespaces terminal, run " : "In the project terminal, run "}
+                <code>{codespacesDemo ? "docker compose -f ops/compose.codespaces.yaml exec -T trustpass node server/inbox.js" : "npm run inbox"}</code>.
               </small>
             )}
             <button className="primary" disabled={busy}>
@@ -574,7 +575,7 @@ function App() {
           </nav>
           <span className="mode">
             <i />
-            {state?.demo ? "Local demo" : state ? "Connected" : "Connecting"}
+            {state?.codespacesDemo ? "Cloud demo" : state?.demo ? "Local demo" : state ? "Connected" : "Connecting"}
           </span>
         </div>
       </header>
@@ -651,6 +652,7 @@ function App() {
               <Login
                 demo={state.demo}
                 demoAdmin={state.demoAdmin}
+                codespacesDemo={state.codespacesDemo}
                 onSuccess={refresh}
               />
             ) : (
@@ -662,6 +664,9 @@ function App() {
             )}
             <Explorer />
           </div>
+        )}
+        {state?.codespacesDemo && !state.email && !state.blocked && (
+          <DeviceLink url={window.location.origin} />
         )}
         {(!state?.admin || personal) && <Policy />}
       </main>

@@ -34,6 +34,7 @@ export function createApp({
   origin,
   deliver,
   demo = true,
+  codespacesDemo = false,
   admin,
   now = Date.now,
   trustProxy = false,
@@ -344,6 +345,7 @@ export function createApp({
   app.get("/api/state", (req, res) =>
     res.json({
       demo,
+      codespacesDemo,
       email: req.session?.email || null,
       admin: Boolean(req.session && req.session.email === admin),
       demoAdmin: demo && rp.hostname === "localhost" ? admin : undefined,

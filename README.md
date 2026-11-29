@@ -26,7 +26,7 @@ On **Your workspace**, choose **Add a passkey** and follow your browser's prompt
 Run `npm run share` in place of `npm start` to serve TrustPass on localhost and through ngrok HTTPS at the same time. Stop an earlier copy on port 3100 first. The command uses the locally installed, authenticated ngrok v3 CLI. For a fresh computer, install ngrok and configure your account token using the [official ngrok setup](https://dashboard.ngrok.com/get-started/setup). Keep that credential in ngrok's configuration. The two entrances share one SQLite database. The laptop reads demo codes with `npm run inbox`. With SMTP configured, use the recipient's real mailbox and set `ADMIN_EMAIL` explicitly.
 
 1. On the laptop open **http://localhost:3100**, choose **Administrator sign-in**, and verify the prefilled demo account **reviewer@example.test**. The **Security dashboard** opens. **My account** still lets you enroll a passkey and manage your own sign-in.
-2. On the laptop choose **Show QR code** and scan it with the phone camera. You can also open the **HTTPS URL** printed under **Other devices** or displayed on the dashboard. If ngrok shows a first-visit screen, choose **Visit Site**. Sign in with a fresh demo address such as **phone01@example.test**. Read the code on the laptop and enter it on the phone. Finish one code request before starting the next one because the local inbox displays the latest message.
+2. On the laptop scan the QR code under **Sign in on another device** with the phone camera. You can also open the **HTTPS URL** printed under **Other devices** or displayed on the dashboard. If ngrok shows a first-visit screen, choose **Visit Site**. Sign in with a fresh demo address such as **phone01@example.test**. Read the code on the laptop and enter it on the phone. Finish one code request before starting the next one because the local inbox displays the latest message.
 3. Watch the laptop dashboard refresh every few seconds. Identify the phone by its account, browser label and short ID. **View logs** filters its events. Expand an event to see the method, time and available risk signals. The right panel can filter by account and page through all recorded events. Older entries created before browser tracking have an unrecorded browser.
 4. Choose **Block browser**, then **Confirm block**. The server revokes sessions for that browser and rejects new authentication requests. The signed-in phone shows the blocked screen after its next status check. **Unblock browser** permits a fresh login. **End sessions** signs a browser out while leaving it permitted to sign in again. Operator actions appear in the audit log.
 5. For another demonstration, choose **Reset simulation** and then **Confirm reset** on the admin dashboard. Your admin session stays open. Other sessions end, all other browsers start as unfamiliar, and blocks, previous failures, pending challenges and rate limits stop affecting the next run. Accounts and enrolled passkeys carry over. Choose **All runs** in the audit log to review earlier demonstrations.
@@ -121,7 +121,75 @@ The first command runs unit and API tests with Node's built-in test runner. The 
 
 The default local server listens on 127.0.0.1. In local-mailbox mode the administrator defaults to reviewer@example.test. Set ADMIN_EMAIL to select another account. Every administrator API request checks the verified session.
 
-For an external host, provision a VM with Docker and NGINX, point a DNS name at the VM, and obtain its TLS certificate. Configure the Compose environment with `APP_ORIGIN=https://your-domain`, `SMTP_URL` (an `smtps://` URL), `MAIL_FROM` and optionally `ADMIN_EMAIL`. Store credentials outside Git. Set `TRUST_PROXY=1` only behind the single trusted reverse proxy, keep the app port on loopback, and expose HTTPS. Adapt `ops/nginx.conf.example` to your domain and certificate paths. It overwrites the forwarded client address. Start Compose and test a code and passkey at the final hostname. Passkeys are scoped to the hostname where they were registered.
+### Free cloud presentation with GitHub Codespaces
+
+Use a **personal** GitHub Codespace within its included quota for an on-demand presentation. Before creating it, verify that the account has no payment method or an enforced $0 Codespaces budget that stops usage. Check remaining compute **and** storage. A running two-core machine uses two core-hours per hour. A stopped codespace still uses storage. [Billing and quotas](https://docs.github.com/en/billing/concepts/product-billing/github-codespaces)
+
+1. Open a two-core codespace on the project branch with the current files. Run this command in the **codespace terminal**, from the repository root:
+
+   ```sh
+   docker compose -f ops/compose.codespaces.yaml up -d --build
+   curl --fail http://127.0.0.1:8080/api/health
+   ```
+
+2. In **Ports**, forward port **8080**, leave its upstream protocol as HTTP, and select **Port Visibility → Public** for phone access. GitHub supplies the browser-facing HTTPS URL and certificate. Open the forwarded URL on both devices. The request travels through GitHub's HTTPS endpoint, the NGINX container, and the TrustPass container. [Port forwarding](https://docs.github.com/en/codespaces/developing-in-a-codespace/forwarding-ports-in-your-codespace)
+
+3. On the laptop, choose **Use an email code** for **reviewer@example.test**. Read codes in the private codespace terminal:
+
+   ```sh
+   docker compose -f ops/compose.codespaces.yaml exec -T trustpass node server/inbox.js
+   ```
+
+   Scan the QR code under **Sign in on another device** on the cloud sign-in page or administrator dashboard. If you previously collapsed it, select **Show QR code**. Use a fresh member address ending in @example.test. Enroll passkeys at the codespace hostname. This mode uses synthetic accounts and a terminal mailbox; it requires no paid email service. The proxy can see a shared upstream address, so a switch between phone networks may not produce the network-change signal. Browser recognition, failures and operator blocks work independently of that signal.
+
+4. Verify the public health URL on mobile data, sign in, block the phone from the dashboard, and show `docker compose -f ops/compose.codespaces.yaml ps`. The cloud demo uses its own SQLite volume. Stop the codespace after presenting to end compute use. Delete it after saving anything you need to stop storage use as well. Deleting it removes its demo database. The public site is available while the codespace is running.
+
+### Deploy TrustPass on an Ubuntu cloud VM with HTTPS
+
+The existing ngrok setup sends phone traffic to the laptop. In this deployment, the VM runs both NGINX and the TrustPass container. Use one app instance so its in-memory challenges and SQLite database stay together.
+
+1. **Choose a host and hostname.** An Ubuntu 24.04 VM on AWS Lightsail is one option. Check the plan cost before provisioning. Attach a static IPv4 address. In your domain's DNS settings, add an A record for a hostname you control (for example, `auth.yourdomain.com`) pointing to that address. Allow inbound TCP 80 and 443. Restrict SSH on 22 to your administration IP. Keep port 3100 private. [Lightsail static IP](https://docs.aws.amazon.com/lightsail/latest/userguide/lightsail-create-static-ip.html) · [Firewall rules](https://docs.aws.amazon.com/lightsail/latest/userguide/understanding-firewall-and-port-mappings-in-amazon-lightsail.html)
+
+2. **Install the tools on the VM.** SSH into the VM, install Docker Engine with the Compose plugin using the [Docker Ubuntu instructions](https://docs.docker.com/engine/install/ubuntu/), then install NGINX with `sudo apt update && sudo apt install -y nginx`. Install Certbot with its NGINX support using the [Certbot instructions](https://certbot.eff.org/instructions?ws=nginx&os=snap). Copy the current project source to the VM or clone the Git branch containing your latest changes. Start from the project directory for the commands below.
+
+3. **Configure TrustPass.** Create a private `.env` file on the VM with `(umask 077 && touch .env) && chmod 600 .env`, then edit it locally on the VM. Replace every example value. Use your provider's implicit-TLS SMTP endpoint, URL-encode special characters in the username and password, and set a sender the provider authorizes. The administrator needs a real inbox that can receive sign-in codes. Git and the Docker build context exclude `.env`.
+
+   ```dotenv
+   APP_ORIGIN=https://auth.yourdomain.com
+   TRUST_PROXY=1
+   ADMIN_EMAIL=your-real-inbox@yourdomain.com
+   SMTP_URL='smtps://SMTP_USER:SMTP_PASSWORD@smtp.your-provider.com:465'
+   MAIL_FROM=signin@yourdomain.com
+   ```
+
+4. **Start the app.** Compose exposes the app on the VM's loopback address and mounts a named volume at `/app/data` for SQLite. This deployment starts with its own accounts. The following health check should return `{"status":"ok"}`.
+
+   ```sh
+   sudo docker compose up -d --build
+   sudo docker compose ps
+   curl --fail http://127.0.0.1:3100/api/health
+   ```
+
+5. **Connect NGINX, then issue the certificate.** Set `DOMAIN` to the hostname from step 1. On a fresh Ubuntu VM, install the HTTP configuration below once. Verify DNS resolves to the VM and the HTTP health check succeeds before running Certbot. Certbot edits the installed NGINX configuration to add TLS and redirect HTTP to HTTPS. Keep its generated configuration for subsequent app updates.
+
+   ```sh
+   DOMAIN=auth.yourdomain.com
+   sed "s/auth.example.org/$DOMAIN/g" ops/nginx.conf.example | sudo tee /etc/nginx/sites-available/trustpass >/dev/null
+   sudo ln -s /etc/nginx/sites-available/trustpass /etc/nginx/sites-enabled/trustpass
+   sudo nginx -t && sudo systemctl reload nginx
+   curl --fail "http://$DOMAIN/api/health"
+   sudo certbot --nginx --redirect -d "$DOMAIN"
+   sudo certbot renew --dry-run
+   ```
+
+6. **Verify from your phone.** Open the public hostname on mobile data. Confirm HTTP redirects to HTTPS, request an email code, sign in, enroll a passkey at this hostname, then sign out and use the passkey. On a second browser, use the normal email sign-in with the address in `ADMIN_EMAIL` to see the first browser in the dashboard. The simulator reset and terminal mailbox are local-demo features. To demonstrate cloud hosting, stop the laptop copy of TrustPass and repeat the phone sign-in.
+
+   ```sh
+   curl -I "http://$DOMAIN/api/health"
+   curl --fail "https://$DOMAIN/api/health"
+   ```
+
+If NGINX returns a 502, repeat the loopback health check and inspect `sudo docker compose logs --tail=50 trustpass`. If the health check succeeds but code delivery fails, check the SMTP endpoint, credentials and sender authorization. For a source update, copy or pull the new code and rerun `sudo docker compose up -d --build` in the same directory. Keep the named volume when recreating the container.
 
 ## Project scope
 

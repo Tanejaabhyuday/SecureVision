@@ -139,9 +139,12 @@ try {
   await click("Verify code");
   await heading("Browser controls");
   await heading("Audit log");
-  await click("Show QR code");
-  await find(By.css('.phone-qr img[src^="data:image/png"]'));
+  const qr = By.css('.phone-qr img[src^="data:image/png"]');
+  assert.ok(await (await find(qr)).isDisplayed());
   await click("Hide QR code");
+  assert.equal((await driver.findElements(qr)).length, 0);
+  await click("Show QR code");
+  assert.ok(await (await find(qr)).isDisplayed());
   await click("Block browser");
   await click("Confirm block");
   await find(byButton("Unblock browser"));
