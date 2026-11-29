@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { createApp } from "./app.js";
+import { openTunnel } from "./tunnel.js";
 import { makeDelivery } from "./mail.js";
 
 process.umask(0o077);
@@ -13,18 +14,58 @@ if (origin.protocol !== "https:" && origin.hostname !== "localhost")
   throw new Error("Use HTTPS or localhost.");
 if (demo && origin.hostname !== "localhost")
   throw new Error("Public origins require SMTP delivery.");
-const app = createApp({
+let tunnel;
+const sharing = process.argv.includes("--share");
+const admin =
+  process.env.ADMIN_EMAIL?.trim().toLowerCase() ||
+  (demo ? "reviewer@example.test" : undefined);
+const config = {
   path: join(directory, "trustpass.sqlite"),
-  origin: origin.origin,
   demo,
-  trustProxy: process.env.TRUST_PROXY === "1",
-  admin: process.env.ADMIN_EMAIL?.trim().toLowerCase(),
+  admin,
   deliver: makeDelivery(directory, process.env.SMTP_URL, process.env.MAIL_FROM),
+  shareUrl: () => tunnel?.origin,
+};
+const app = createApp({
+  ...config,
+  origin: origin.origin,
+  trustProxy: process.env.TRUST_PROXY === "1",
 });
-app.listen(port, process.env.BIND_HOST || "127.0.0.1", () => {
-  console.log("TrustPass is running at " + origin.origin);
-  if (demo)
-    console.log(
-      "Local delivery: use an @example.test address and run npm run inbox to read the latest code.",
-    );
-});
+const server = app.listen(
+  port,
+  process.env.BIND_HOST || "127.0.0.1",
+  async () => {
+    console.log("Laptop: " + origin.origin);
+    if (demo)
+      console.log(
+        "Demo administrator: " +
+          admin +
+          " — read verification codes with npm run inbox.",
+      );
+    if (sharing) {
+      try {
+        tunnel = await openTunnel(
+          (url) => createApp({ ...config, origin: url, trustProxy: true }),
+          () => {
+            tunnel = undefined;
+            console.error(
+              "The public tunnel closed. Local access is still available.",
+            );
+          },
+        );
+        console.log("Other devices: " + tunnel.origin);
+      } catch (e) {
+        console.error(e.message + " Local access is still available.");
+      }
+    }
+  },
+);
+function stop() {
+  tunnel?.stop();
+  server.close(() => {
+    app.locals.close();
+    process.exit(0);
+  });
+}
+process.on("SIGINT", stop);
+process.on("SIGTERM", stop);

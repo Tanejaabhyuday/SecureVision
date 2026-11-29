@@ -710,3 +710,246 @@ summary small {
     font-size: 0.73rem;
   }
 }
+
+.admin-nav,
+.admin-metrics,
+.admin-metrics > div,
+.device-line,
+.device-actions,
+.log-tools,
+.log-footer,
+.monitor-heading,
+.share-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.admin-nav {
+  margin-bottom: 18px;
+}
+.admin-nav button,
+.device-actions button,
+.log-tools button,
+.log-footer button {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: white;
+  padding: 6px 10px;
+  color: var(--forest);
+  font-weight: 550;
+  font-size: 0.85rem;
+}
+.admin-nav button[aria-pressed="true"] {
+  background: var(--forest);
+  color: white;
+}
+.admin-nav button:last-child {
+  margin-left: auto;
+}
+.admin-metrics {
+  gap: 14px;
+}
+.admin-metrics > div {
+  background: #edf3ea;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px 18px;
+  flex: 1;
+}
+.admin-metrics strong {
+  margin-left: auto;
+  font-size: 1.5rem;
+}
+.monitor-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.86fr) minmax(0, 1.14fr);
+  gap: 16px;
+  margin-top: 15px;
+}
+.monitor-panel {
+  padding: 20px;
+  min-width: 0;
+}
+.monitor-heading h2 {
+  margin: 0;
+  font-size: 1.4rem;
+}
+.monitor-hint,
+.log-tools,
+.log-footer {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.device-list,
+.log-stream {
+  max-height: 65vh;
+  overflow: auto;
+}
+.device-entry {
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+}
+.device-line,
+.log-tools {
+  justify-content: space-between;
+}
+.mono {
+  font:
+    0.77rem ui-monospace,
+    monospace;
+  color: var(--muted);
+}
+.flag {
+  font-size: 0.72rem;
+  border-radius: 12px;
+  padding: 2px 8px;
+  background: #e3f1dc;
+  color: #285a30;
+}
+.blocked {
+  background: #f6ddd5;
+  color: #782f22;
+}
+.device-actions {
+  margin-top: 9px;
+  flex-wrap: wrap;
+}
+.device-actions .danger {
+  color: #853322;
+}
+.log-tools {
+  padding: 12px 0;
+}
+.log-footer {
+  padding-top: 12px;
+}
+.log-footer span {
+  margin-right: auto;
+}
+.log-footer button {
+  display: flex;
+  align-items: center;
+  padding: 4px;
+}
+.log-footer button:disabled {
+  cursor: default;
+}
+.share-link {
+  margin-top: 12px;
+  background: #e8f1e6;
+  border-radius: 9px;
+  padding: 10px 14px;
+  font-size: 0.88rem;
+  flex-wrap: wrap;
+}
+.share-link a {
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+.log-stream small,
+.device-entry small {
+  overflow-wrap: anywhere;
+}
+.log-stream summary {
+  gap: 10px;
+}
+.log-stream code {
+  white-space: nowrap;
+}
+@media (max-width: 720px) {
+  .monitor-grid {
+    grid-template-columns: 1fr;
+  }
+  .admin-metrics {
+    gap: 5px;
+  }
+  .admin-metrics > div {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    padding: 10px;
+    font-size: 0.78rem;
+  }
+  .admin-metrics strong {
+    margin: 0;
+  }
+  .device-list,
+  .log-stream {
+    max-height: 50vh;
+  }
+  .monitor-panel {
+    padding: 16px;
+  }
+}
+.log-search {
+  margin: 0 0 12px;
+}
+.log-search > div {
+  display: flex;
+  gap: 6px;
+}
+.log-search input {
+  min-width: 0;
+  font-size: 0.9rem;
+  padding: 6px 10px;
+}
+.log-search button {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 4px 10px;
+  color: var(--forest);
+  background: #f1f5ee;
+}
+
+.share-link button {
+  margin-left: auto;
+  background: white;
+  color: var(--forest);
+  border: 1px solid var(--line);
+  padding: 6px 10px;
+  border-radius: 7px;
+}
+.phone-qr {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.phone-qr img {
+  border-radius: 6px;
+}
+
+.simulation-reset,
+.run-scope {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.simulation-reset {
+  justify-content: flex-end;
+}
+.simulation-reset span,
+.simulation-reset p {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.simulation-reset p {
+  flex: 1 1 280px;
+  margin: 0;
+}
+.simulation-reset button,
+.run-scope select {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: white;
+  padding: 7px 12px;
+  color: var(--forest);
+  font: inherit;
+  font-size: 0.88rem;
+}
+.run-scope label {
+  margin: 0;
+}

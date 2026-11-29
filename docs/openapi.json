@@ -232,7 +232,7 @@
     },
     "/api/admin/events": {
       "get": {
-        "summary": "Read the last 100 events across accounts",
+        "summary": "Page through sign-in and administrator events",
         "responses": {
           "200": {
             "description": "Success"
@@ -247,6 +247,44 @@
         "security": [
           {
             "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Return up to 100 rows preceding this event ID"
+          },
+          {
+            "name": "browser",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Filter on the full opaque browser ID"
+          },
+          {
+            "name": "account",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Filter by exact email address"
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "current",
+                "all"
+              ]
+            },
+            "description": "Return the current simulation or the full audit history (default)."
           }
         ]
       }
@@ -271,6 +309,160 @@
                 "properties": {}
               }
             }
+          }
+        }
+      }
+    },
+    "/api/admin/browsers": {
+      "get": {
+        "summary": "List observed browser profiles, block status, active sessions and the sharing URL",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "403": {
+            "description": "Administrator role required"
+          },
+          "401": {
+            "description": "Session missing or expired"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/admin/browsers/{id}": {
+      "post": {
+        "summary": "Block or unblock this browser",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "403": {
+            "description": "Administrator role required"
+          },
+          "401": {
+            "description": "Session missing or expired"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "blocked"
+                ],
+                "properties": {
+                  "blocked": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/browsers/{id}/signout": {
+      "post": {
+        "summary": "End sessions for this browser",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "403": {
+            "description": "Administrator role required"
+          },
+          "401": {
+            "description": "Session missing or expired"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/simulation/reset": {
+      "post": {
+        "summary": "Start a fresh simulation in demo mode",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "run"
+                ],
+                "properties": {
+                  "run": {
+                    "type": "integer",
+                    "description": "Current run ID from the browser inventory"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "New simulation started"
+          },
+          "401": {
+            "description": "Sign-in required"
+          },
+          "403": {
+            "description": "Demo administrator required"
+          },
+          "409": {
+            "description": "Run has changed"
           }
         }
       }

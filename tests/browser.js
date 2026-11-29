@@ -13,6 +13,8 @@ let mail;
 const app = createApp({
   path: ":memory:",
   origin,
+  admin: "reviewer@example.test",
+  shareUrl: () => "https://trustpass.example.test",
   deliver: async (email, code) => {
     mail = code;
   },
@@ -124,10 +126,47 @@ try {
   await heading("Access on hold");
   await find(By.css("[role=alert]"));
   assert.match(await (await find(By.css(".risk-note"))).getText(), /70\/100/);
+  await driver.manage().deleteAllCookies();
+  await visit();
+  await click("Administrator sign-in");
+  assert.equal(
+    await (await find(By.id("email"))).getAttribute("value"),
+    "reviewer@example.test",
+  );
+  await click("Send code");
+  await (await find(By.id("code"))).sendKeys(mail);
+  await click("Verify code");
+  await heading("Browser controls");
+  await heading("Audit log");
+  await click("Show QR code");
+  await find(By.css('.phone-qr img[src^="data:image/png"]'));
+  await click("Hide QR code");
+  await click("Block browser");
+  await click("Confirm block");
+  await find(byButton("Unblock browser"));
+  await click("Unblock browser");
+  await find(By.xpath('//summary//strong[text()="browser unblocked"]'));
+  await writeFileShot("admin-dashboard");
+  await click("Reset simulation");
+  await click("Cancel");
+  await find(By.xpath('//summary//strong[text()="browser unblocked"]'));
+  await click("Reset simulation");
+  await click("Confirm reset");
+  await find(By.xpath('//summary//strong[text()="simulation reset"]'));
+  assert.equal((await driver.findElements(By.css(".device-entry"))).length, 1);
+  await (await find(By.css('#audit-scope option[value="all"]'))).click();
+  await find(By.xpath('//summary//strong[text()="browser unblocked"]'));
+  await driver.manage().window().setRect({ width: 390, height: 844 });
+  assert.ok(
+    await driver.executeScript(
+      "return document.documentElement.scrollWidth <= innerWidth",
+    ),
+  );
+  await driver.manage().window().setRect({ width: 1380, height: 1000 });
   await driver.get(origin + "/api-docs/");
   await find(By.css(".swagger-ui .info .title"));
   console.log(
-    "Selenium passed: responsive console, three previews, email login, passkey enrollment, both step-up paths, denial, logout and API reference.",
+    "Selenium passed: responsive console, three previews, email login, passkey enrollment, both step-up paths, denial, logout, administrator block/unblock, audit history and API reference.",
   );
   async function writeFileShot(name) {
     writeFileSync(

@@ -24,6 +24,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
 } from "lucide-react";
+import AdminConsole from "./AdminConsole.jsx";
 import { scoreRisk } from "../server/risk.js";
 
 async function api(path, data) {
@@ -223,7 +224,7 @@ function Policy() {
   );
 }
 
-function Login({ demo, onSuccess }) {
+function Login({ demo, demoAdmin, onSuccess }) {
   const [screen, setScreen] = useState("start"),
     [email, setEmail] = useState(""),
     [code, setCode] = useState("");
@@ -327,6 +328,17 @@ function Login({ demo, onSuccess }) {
               <Mail size={17} />
               Use an email code
             </button>
+            {demoAdmin && (
+              <button
+                className="text-btn"
+                onClick={() => {
+                  setEmail(demoAdmin);
+                  chooseEmail();
+                }}
+              >
+                Administrator sign-in
+              </button>
+            )}
           </>
         )}
         {screen === "email" && (
@@ -417,7 +429,6 @@ function Login({ demo, onSuccess }) {
 }
 function Account({ state, refresh }) {
   const [account, setAccount] = useState(null),
-    [adminEvents, setAdminEvents] = useState(null),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const load = () => api("account").then(setAccount);
@@ -501,22 +512,9 @@ function Account({ state, refresh }) {
       <section className="card audit">
         <div className="policy-title">
           <Activity size={20} />
-          <h2>{adminEvents ? "Administrator audit" : "Recent activity"}</h2>
+          <h2>Recent activity</h2>
         </div>
-        {state.admin && (
-          <button
-            className="text-btn"
-            disabled={busy}
-            onClick={() =>
-              handle(async () =>
-                setAdminEvents(adminEvents ? null : await api("admin/events")),
-              )
-            }
-          >
-            {adminEvents ? "View my activity" : "View all accounts"}
-          </button>
-        )}
-        {(adminEvents || account?.events || []).map((e) => (
+        {(account?.events || []).map((e) => (
           <details key={e.id}>
             <summary>
               <span>
@@ -528,7 +526,6 @@ function Account({ state, refresh }) {
               <b>{e.risk ? e.risk.score + "/100" : "—"}</b>
             </summary>
             <div className="event-detail">
-              {adminEvents && <p>{e.email}</p>}
               {e.risk ? (
                 e.risk.signals.map((s) => (
                   <p key={s.label}>
@@ -546,6 +543,7 @@ function Account({ state, refresh }) {
   );
 }
 function App() {
+  const [personal, setPersonal] = useState(false);
   const [state, setState] = useState(null),
     [error, setError] = useState("");
   const refresh = () => api("state").then(setState);
@@ -553,10 +551,10 @@ function App() {
     refresh().catch((e) => setError(e.message));
   }, []);
   useEffect(() => {
-    if (!state?.email) return;
-    const id = setInterval(() => refresh().catch(() => {}), 30000);
+    if (!state?.email && !state?.blocked) return;
+    const id = setInterval(() => refresh().catch(() => {}), 3500);
     return () => clearInterval(id);
-  }, [state?.email]);
+  }, [state?.email, state?.blocked]);
   return (
     <>
       <header>
@@ -586,8 +584,16 @@ function App() {
         </div>
         <div className="heading">
           <div>
-            <h1>Access console</h1>
-            <p>Passwordless sign-in with risk-based access decisions.</p>
+            <h1>
+              {state?.admin && !personal
+                ? "Security dashboard"
+                : "Access console"}
+            </h1>
+            <p>
+              {state?.admin && !personal
+                ? "Monitor sign-ins and manage browser access."
+                : "Passwordless sign-in with risk-based access decisions."}
+            </p>
           </div>
           <span className="workspace-tag">
             <span className="mini-grid" /> IAM workspace
@@ -598,12 +604,55 @@ function App() {
             {error}
           </p>
         )}
-        {state?.email ? (
+        {state?.admin && (
+          <div className="admin-nav">
+            <button aria-pressed={!personal} onClick={() => setPersonal(false)}>
+              Security dashboard
+            </button>
+            <button aria-pressed={personal} onClick={() => setPersonal(true)}>
+              My account
+            </button>
+            <button
+              onClick={async () => {
+                try {
+                  await api("logout", {});
+                  setPersonal(false);
+                  await refresh();
+                } catch (e) {
+                  setError(e.message);
+                }
+              }}
+            >
+              Sign out
+            </button>
+          </div>
+        )}
+        {state?.blocked ? (
+          <section className="card login" role="alert">
+            <h2>Browser blocked</h2>
+            <p>
+              An administrator blocked this browser profile. Ask them to unblock
+              it to sign in again.
+            </p>
+            <button
+              className="text-btn"
+              onClick={() => refresh().catch((e) => setError(e.message))}
+            >
+              Check access again
+            </button>
+          </section>
+        ) : state?.admin && !personal ? (
+          <AdminConsole api={api} demo={state.demo} />
+        ) : state?.email ? (
           <Account state={state} refresh={refresh} />
         ) : (
           <div className="work-grid">
             {state ? (
-              <Login demo={state.demo} onSuccess={refresh} />
+              <Login
+                demo={state.demo}
+                demoAdmin={state.demoAdmin}
+                onSuccess={refresh}
+              />
             ) : (
               <section className="card login">
                 {error
@@ -614,7 +663,7 @@ function App() {
             <Explorer />
           </div>
         )}
-        <Policy />
+        {(!state?.admin || personal) && <Policy />}
       </main>
       <footer>
         <span>

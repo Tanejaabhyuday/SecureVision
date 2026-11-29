@@ -21,6 +21,19 @@ Enter the six digits in the browser. The first successful sign-in creates the ac
 
 On **Your workspace**, choose **Add a passkey** and follow your browser's prompt. Sign out, select **Sign in with passkey**, and unlock the authenticator. The email-code demonstration also works on laptops without a passkey authenticator. The Selenium demonstration uses a virtual authenticator.
 
+## Laptop administrator and phone demonstration
+
+Run `npm run share` in place of `npm start` to serve TrustPass on localhost and through ngrok HTTPS at the same time. Stop an earlier copy on port 3100 first. The command uses the locally installed, authenticated ngrok v3 CLI. For a fresh computer, install ngrok and configure your account token using the [official ngrok setup](https://dashboard.ngrok.com/get-started/setup). Keep that credential in ngrok's configuration. The two entrances share one SQLite database. The laptop reads demo codes with `npm run inbox`. With SMTP configured, use the recipient's real mailbox and set `ADMIN_EMAIL` explicitly.
+
+1. On the laptop open **http://localhost:3100**, choose **Administrator sign-in**, and verify the prefilled demo account **reviewer@example.test**. The **Security dashboard** opens. **My account** still lets you enroll a passkey and manage your own sign-in.
+2. On the laptop choose **Show QR code** and scan it with the phone camera. You can also open the **HTTPS URL** printed under **Other devices** or displayed on the dashboard. If ngrok shows a first-visit screen, choose **Visit Site**. Sign in with a fresh demo address such as **phone01@example.test**. Read the code on the laptop and enter it on the phone. Finish one code request before starting the next one because the local inbox displays the latest message.
+3. Watch the laptop dashboard refresh every few seconds. Identify the phone by its account, browser label and short ID. **View logs** filters its events. Expand an event to see the method, time and available risk signals. The right panel can filter by account and page through all recorded events. Older entries created before browser tracking have an unrecorded browser.
+4. Choose **Block browser**, then **Confirm block**. The server revokes sessions for that browser and rejects new authentication requests. The signed-in phone shows the blocked screen after its next status check. **Unblock browser** permits a fresh login. **End sessions** signs a browser out while leaving it permitted to sign in again. Operator actions appear in the audit log.
+5. For another demonstration, choose **Reset simulation** and then **Confirm reset** on the admin dashboard. Your admin session stays open. Other sessions end, all other browsers start as unfamiliar, and blocks, previous failures, pending challenges and rate limits stop affecting the next run. Accounts and enrolled passkeys carry over. Choose **All runs** in the audit log to review earlier demonstrations.
+6. To end sharing, stop the command with Ctrl+C. The laptop server and ngrok tunnel both stop. Run `npm start` whenever you want a laptop-only demonstration.
+
+The browser identifier is a random cookie scoped to the site. Clearing site data, using another profile, or changing hostname creates a different identifier. Blocking operates across all accounts using that browser ID. The displayed browser and operating-system label comes from the browser's self-reported user agent. Passkeys are hostname-specific. Enroll a passkey while visiting the HTTPS address to use it there. An existing account arriving on a new browser and network can trigger step-up, so use a fresh phone demo account for its first enrollment.
+
 ## Five-minute presentation
 
 | Time | Show | Explain in your own words |
@@ -106,7 +119,7 @@ The first command runs unit and API tests with Node's built-in test runner. The 
 
 ### Configuration and deployment example
 
-The default local server listens on 127.0.0.1. To demonstrate the administrator view, start it with `ADMIN_EMAIL=reviewer@example.test npm start`, verify that account, then click **View all accounts**. Authorization is checked by the server on each admin request.
+The default local server listens on 127.0.0.1. In local-mailbox mode the administrator defaults to reviewer@example.test. Set ADMIN_EMAIL to select another account. Every administrator API request checks the verified session.
 
 For an external host, provision a VM with Docker and NGINX, point a DNS name at the VM, and obtain its TLS certificate. Configure the Compose environment with `APP_ORIGIN=https://your-domain`, `SMTP_URL` (an `smtps://` URL), `MAIL_FROM` and optionally `ADMIN_EMAIL`. Store credentials outside Git. Set `TRUST_PROXY=1` only behind the single trusted reverse proxy, keep the app port on loopback, and expose HTTPS. Adapt `ops/nginx.conf.example` to your domain and certificate paths. It overwrites the forwarded client address. Start Compose and test a code and passkey at the final hostname. Passkeys are scoped to the hostname where they were registered.
 

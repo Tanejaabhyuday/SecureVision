@@ -1,9 +1,12 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "../server/app.js";
 
 const origin = "http://localhost:3100";
-async function setup(t) {
+async function setup(t, options = {}) {
   let clock = Date.now(),
     code;
   const app = createApp({
@@ -14,6 +17,7 @@ async function setup(t) {
       code = value;
     },
     admin: "admin@example.test",
+    ...options,
   });
   const server = await new Promise((resolve) => {
     const s = app.listen(0, "127.0.0.1", () => resolve(s));
@@ -135,8 +139,164 @@ test("admin can review multiple accounts while member history stays personal", a
     "admin@example.test",
   );
   assert.deepEqual(
-    (await user.call("account")).events.map((row) => row.email),
+    [...new Set((await user.call("account")).events.map((row) => row.email))],
     [email],
   );
   assert.throws(() => f.store.run("DELETE FROM events"), /append only/);
+});
+
+test("operator can block, restore and end sessions on one profile across two accounts", async (t) => {
+  const f = await setup(t),
+    user = f.browser(),
+    operator = f.browser(),
+    sibling = f.browser();
+  async function login(b, address) {
+    await b.call("code/start", { email: address });
+    return b.call("code/verify", { code: f.code() });
+  }
+  await login(user, email);
+  await login(sibling, email);
+  await login(operator, "admin@example.test");
+  const all = await operator.call("admin/browsers");
+  assert.equal(all.browsers.length, 3);
+  const target = all.browsers.find(
+    (b) =>
+      b.id ===
+      f.store.one(
+        "SELECT browser FROM events WHERE email=? ORDER BY id LIMIT 1",
+        email,
+      ).browser,
+  );
+  const path = "admin/browsers/" + target.id;
+  assert.equal((await user.call(path, { blocked: true })).status, 403);
+  assert.equal((await f.browser().call("admin/browsers")).status, 401);
+  assert.equal(
+    (await operator.call("admin/browsers/" + all.current, { blocked: true }))
+      .status,
+    409,
+  );
+  await user.call("code/start", { email });
+  const pendingCode = f.code();
+  assert.equal((await operator.call(path, { blocked: true })).status, 200);
+  assert.equal((await user.call("account")).status, 403);
+  assert.equal((await user.call("state")).blocked, true);
+  assert.equal((await user.call("passkeys/login/options", {})).status, 403);
+  assert.equal((await user.call("code/start", { email })).status, 403);
+  assert.equal((await sibling.call("account")).status, 200);
+  assert.equal((await operator.call(path, { blocked: false })).status, 200);
+  assert.equal(
+    (await user.call("code/verify", { code: pendingCode })).status,
+    400,
+  );
+  assert.equal((await user.call("account")).status, 401);
+  await login(user, email);
+  assert.equal((await operator.call(path + "/signout", {})).status, 200);
+  assert.equal((await user.call("account")).status, 401);
+  assert.equal((await login(user, email)).outcome, "allowed");
+  const history = await operator.call("admin/events?browser=" + target.id);
+  for (const outcome of [
+    "browser blocked",
+    "browser unblocked",
+    "sessions ended",
+    "blocked attempt",
+  ])
+    assert.ok(Object.values(history).some((row) => row.outcome === outcome));
+});
+
+test("operator can page past the latest hundred events and select an account", async (t) => {
+  const f = await setup(t),
+    b = f.browser();
+  await b.call("code/start", { email: "admin@example.test" });
+  await b.call("code/verify", { code: f.code() });
+  for (let i = 0; i < 105; i++)
+    f.store.run(
+      "INSERT INTO events(email,time,method,outcome) VALUES (?,?,?,?)",
+      email,
+      Date.now(),
+      "email code",
+      "failed",
+    );
+  const first = await b.call("admin/events?account=" + email);
+  assert.ok(first[99]);
+  assert.equal(first[100], undefined);
+  const next = await b.call(
+    "admin/events?account=" + email + "&before=" + first[99].id,
+  );
+  assert.ok(next[4]);
+  assert.equal(next[5], undefined);
+});
+
+test("a demo reset starts a fresh run on both app instances while preserving credentials and audit history", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "trustpass-reset-"));
+  try {
+    const path = join(dir, "test.sqlite");
+    await t.test("reset across laptop and phone", async (tt) => {
+      const laptop = await setup(tt, { path }),
+        phone = await setup(tt, { path });
+      const member = phone.browser(),
+        admin = laptop.browser(),
+        blocked = phone.browser();
+      const reset = "admin/simulation/reset";
+      async function login(app, b, email) {
+        await b.call("code/start", { email });
+        return b.call("code/verify", { code: app.code() });
+      }
+      await login(laptop, admin, "admin@example.test");
+      await login(phone, member, email);
+      assert.equal((await member.call(reset, { run: 0 })).status, 403);
+      const oldSession = member.jar.get("session");
+      const memberId = laptop.store.one(
+        "SELECT browser FROM sessions WHERE email=?",
+        email,
+      ).browser;
+      await login(phone, blocked, "blocked@example.test");
+      const blockedId = laptop.store.one(
+        "SELECT browser FROM sessions WHERE email=?",
+        "blocked@example.test",
+      ).browser;
+      await admin.call("admin/browsers/" + blockedId, { blocked: true });
+      await member.call("code/start", { email });
+      await member.call("code/verify", { code: "invalid" });
+      for (let i = 0; i < 6; i++) await member.call("code/start", { email });
+      const oldCode = phone.code();
+      assert.equal((await member.call("code/start", { email })).status, 429);
+      const result = await admin.call(reset, { run: 0 });
+      assert.ok(result.run > 0);
+      assert.equal((await admin.call(reset, { run: 0 })).status, 409);
+      assert.equal((await admin.call("account")).status, 200);
+      assert.equal((await admin.call("admin/browsers")).browsers.length, 1);
+      assert.equal((await blocked.call("state")).blocked, undefined);
+      assert.equal(
+        (await admin.call("admin/events?scope=current"))[0].outcome,
+        "simulation reset",
+      );
+      assert.equal(
+        (await admin.call("admin/events?scope=current"))[1],
+        undefined,
+      );
+      assert.ok((await admin.call("admin/events?browser=" + memberId))[0]);
+      member.jar.set("session", oldSession);
+      assert.equal((await member.call("account")).status, 401);
+      assert.equal(
+        (await member.call("code/verify", { code: oldCode })).status,
+        400,
+      );
+      const fresh = await login(phone, member, email);
+      assert.equal(fresh.risk.score, 25);
+      assert.equal(fresh.outcome, "allowed");
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("simulation reset is unavailable with live email delivery", async (t) => {
+  const f = await setup(t, { demo: false }),
+    b = f.browser();
+  await b.call("code/start", { email: "admin@example.test" });
+  await b.call("code/verify", { code: f.code() });
+  assert.equal(
+    (await b.call("admin/simulation/reset", { run: 0 })).status,
+    403,
+  );
 });

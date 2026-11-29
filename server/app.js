@@ -17,6 +17,7 @@ import {
   generateAuthenticationOptions,
   verifyAuthenticationResponse,
 } from "@simplewebauthn/server";
+import { adminRoutes, browserName } from "./admin.js";
 import { openStore } from "./store.js";
 import { scoreRisk } from "./risk.js";
 
@@ -36,6 +37,7 @@ export function createApp({
   admin,
   now = Date.now,
   trustProxy = false,
+  shareUrl,
 }) {
   const app = express();
   const store = openStore(path);
@@ -46,6 +48,16 @@ export function createApp({
     sameSite: "strict",
     path: "/",
   };
+  // Both the laptop and tunnel read the same durable reset marker.
+  const currentRun = () =>
+    store.one(
+      "SELECT COALESCE(MAX(id),0) AS run FROM events WHERE outcome='simulation reset'",
+    ).run;
+  let memoryRun = currentRun();
+  function verifyRun(req) {
+    if (req.run !== currentRun())
+      fail(409, "The simulation restarted. Please start a new sign-in.");
+  }
   const flows = new Map();
   const limits = new Map();
   store.db.exec(
@@ -84,6 +96,12 @@ export function createApp({
       return res
         .status(403)
         .json({ error: "Use the configured TrustPass origin and JSON." });
+    req.run = currentRun();
+    if (req.run !== memoryRun) {
+      flows.clear();
+      limits.clear();
+      memoryRun = req.run;
+    }
     let device = req.cookies.device;
     if (!/^[\w-]{43}$/.test(device || "")) {
       device = token();
@@ -91,11 +109,50 @@ export function createApp({
     }
     req.device = digest(device);
     req.network = mac(req.ip || req.socket.remoteAddress);
+    const browser = store.one(
+      "SELECT blocked,revision FROM browsers WHERE id=?",
+      req.device,
+    );
+    req.browserRevision = browser?.revision ?? 0;
     req.session = store.one(
-      "SELECT * FROM sessions WHERE digest=? AND expires>?",
+      "SELECT * FROM sessions WHERE digest=? AND expires>? AND (browser=? OR browser IS NULL) AND (origin=? OR origin IS NULL)",
       digest(req.cookies.session || ""),
       now(),
+      req.device,
+      origin,
     );
+    if (browser?.blocked) {
+      req.session = null;
+      if (req.path === "/state")
+        return res.json({ demo, email: null, admin: false, blocked: true });
+      if (req.path !== "/health" && req.path !== "/logout") {
+        if (req.method === "POST") {
+          limit("blocked:" + req.network, 30, 15 * minute);
+          log(null, "access policy", "blocked attempt", null, req.device);
+        }
+        return res
+          .status(403)
+          .json({ error: "This browser is blocked by the administrator." });
+      }
+    }
+    if (req.session && !req.session.browser) {
+      // Old sessions predate browser binding. Adopt them only on a recognized profile.
+      if (
+        store.one(
+          "SELECT 1 FROM devices WHERE email=? AND digest=? AND expires>?",
+          req.session.email,
+          req.device,
+          now(),
+        )
+      )
+        store.run(
+          "UPDATE sessions SET browser=?,origin=? WHERE digest=?",
+          req.device,
+          origin,
+          req.session.digest,
+        );
+      else req.session = null;
+    }
     next();
   });
 
@@ -120,12 +177,14 @@ export function createApp({
   };
 
   function begin(req, res, data) {
+    verifyRun(req);
     flows.delete(req.cookies.flow);
     const id = token();
     flows.set(id, {
       ...data,
       until: now() + 5 * minute,
       device: req.device,
+      revision: req.browserRevision,
       network: req.network,
     });
     res.cookie("flow", id, { ...cookie, maxAge: 5 * minute });
@@ -138,21 +197,41 @@ export function createApp({
       f.kind !== kind ||
       f.until <= now() ||
       f.device !== req.device ||
+      f.revision !== req.browserRevision ||
       f.network !== req.network
     )
       fail(400, "This verification expired or changed browser. Start again.");
     if (consume) flows.delete(req.cookies.flow);
     return f;
   }
-  function log(email, method, outcome, risk = null) {
-    store.run(
-      "INSERT INTO events(email,time,method,outcome,risk) VALUES (?,?,?,?,?)",
+  function log(email, method, outcome, risk = null, browser = null) {
+    return store.run(
+      "INSERT INTO events(email,time,method,outcome,risk,browser) VALUES (?,?,?,?,?,?)",
       email,
       now(),
       method,
       outcome,
       risk ? JSON.stringify(risk) : null,
+      browser,
     );
+  }
+  function observe(req) {
+    store.run(
+      `INSERT INTO browsers(id,label,last_seen) VALUES (?,?,?)
+      ON CONFLICT(id) DO UPDATE SET label=excluded.label,last_seen=excluded.last_seen`,
+      req.device,
+      browserName(req.get("user-agent")),
+      now(),
+    );
+  }
+  function verifyBrowser(req) {
+    verifyRun(req);
+    const row = store.one(
+      "SELECT blocked,revision FROM browsers WHERE id=?",
+      req.device,
+    );
+    if (row?.blocked || (row?.revision ?? 0) !== req.browserRevision)
+      fail(403, "The browser access policy changed. Start a new sign-in.");
   }
   function context(req, email) {
     const account = store.one(
@@ -170,9 +249,10 @@ export function createApp({
         account?.network && account.network !== req.network,
       ),
       failures: store.one(
-        "SELECT COUNT(*) AS n FROM events WHERE email=? AND outcome='failed' AND time>?",
+        "SELECT COUNT(*) AS n FROM events WHERE email=? AND outcome='failed' AND time>? AND id>?",
         email,
         now() - 15 * minute,
+        req.run,
       ).n,
     });
   }
@@ -196,13 +276,15 @@ export function createApp({
         digest(req.cookies.session || ""),
       );
       store.run(
-        "INSERT INTO sessions VALUES (?,?,?,?)",
+        "INSERT INTO sessions(digest,email,expires,method,browser,origin) VALUES (?,?,?,?,?,?)",
         digest(session),
         email,
         now() + 30 * minute,
         method,
+        req.device,
+        origin,
       );
-      log(email, method, "allowed", risk);
+      log(email, method, "allowed", risk, req.device);
     });
     res.cookie("session", session, { ...cookie, maxAge: 30 * minute });
     res.clearCookie("flow", cookie);
@@ -226,34 +308,31 @@ export function createApp({
     }
   }
   async function decide(req, res, email, method, second = false) {
+    verifyBrowser(req);
     const risk = context(req, email);
     if (risk.decision === "deny") {
-      log(email, method, "denied", risk);
-      return res
-        .status(403)
-        .json({
-          outcome: "denied",
-          risk,
-          error:
-            "Access denied by the risk policy. Try again after the failure window clears.",
-        });
+      log(email, method, "denied", risk, req.device);
+      return res.status(403).json({
+        outcome: "denied",
+        risk,
+        error:
+          "Access denied by the risk policy. Try again after the failure window clears.",
+      });
     }
     if (risk.decision === "allow" || second)
       return grant(req, res, email, method, risk);
-    log(email, method, "step-up", risk);
+    log(email, method, "step-up", risk, req.device);
     if (method === "passkey") {
       await sendCode(req, res, email, true);
       return res.json({ outcome: "step-up", next: "code", risk });
     }
     if (!store.one("SELECT 1 FROM passkeys WHERE email=?", email))
-      return res
-        .status(403)
-        .json({
-          error:
-            "This sign-in needs an enrolled passkey. Use a recognized browser or retry after the failure window clears.",
-          outcome: "step-up",
-          risk,
-        });
+      return res.status(403).json({
+        error:
+          "This sign-in needs an enrolled passkey. Use a recognized browser or retry after the failure window clears.",
+        outcome: "step-up",
+        risk,
+      });
     begin(req, res, { kind: "step-key", email });
     res.json({ outcome: "step-up", next: "passkey", risk });
   }
@@ -267,6 +346,7 @@ export function createApp({
       demo,
       email: req.session?.email || null,
       admin: Boolean(req.session && req.session.email === admin),
+      demoAdmin: demo && rp.hostname === "localhost" ? admin : undefined,
     }),
   );
   app.post("/api/code/start", async (req, res) => {
@@ -282,7 +362,10 @@ export function createApp({
       fail(400, "Enter a valid email address.");
     if (demo && !email.endsWith("@example.test"))
       fail(400, "Use an @example.test address for local delivery.");
+    observe(req);
     await sendCode(req, res, email);
+    verifyRun(req);
+    log(email, "email code", "code requested", null, req.device);
     res.json({ outcome: "code-sent" });
   });
   app.post("/api/code/verify", async (req, res) => {
@@ -294,7 +377,7 @@ export function createApp({
       !timingSafeEqual(Buffer.from(mac(value)), Buffer.from(f.hash))
     ) {
       if (++f.tries >= 5) flows.delete(req.cookies.flow);
-      log(f.email, "email code", "failed");
+      log(f.email, "email code", "failed", null, req.device);
       fail(400, "Incorrect code. Check the latest message.");
     }
     flows.delete(req.cookies.flow);
@@ -347,6 +430,7 @@ export function createApp({
     }).catch(() => null);
     if (!result?.verified)
       fail(400, "Passkey enrollment could not be verified.");
+    verifyBrowser(req);
     const c = result.registrationInfo.credential;
     if (
       store.one("SELECT COUNT(*) n FROM passkeys WHERE email=?", f.email).n >=
@@ -362,12 +446,13 @@ export function createApp({
         c.publicKey,
         c.counter,
       );
-      log(f.email, "passkey", "enrolled");
+      log(f.email, "passkey", "enrolled", null, req.device);
     });
     res.json({ outcome: "enrolled" });
   });
   app.post("/api/passkeys/login/options", async (req, res) => {
     limit("pk:" + req.network, 45, 15 * minute);
+    observe(req);
     const step = req.body?.step === true;
     const email = step ? pending(req, "step-key", true).email : null;
     const options = await generateAuthenticationOptions({
@@ -385,8 +470,10 @@ export function createApp({
     const c =
       typeof req.body?.id === "string" &&
       store.one("SELECT * FROM passkeys WHERE id=?", req.body.id);
-    if (!c || (f.email && c.email !== f.email))
+    if (!c || (f.email && c.email !== f.email)) {
+      log(f.email, "passkey", "failed", null, req.device);
       fail(400, "Passkey could not be verified.");
+    }
     const result = await verifyAuthenticationResponse({
       response: req.body,
       expectedChallenge: f.challenge,
@@ -395,8 +482,9 @@ export function createApp({
       requireUserVerification: true,
       credential: { id: c.id, publicKey: c.key, counter: c.counter },
     }).catch(() => null);
+    verifyRun(req);
     if (!result?.verified) {
-      log(c.email, "passkey", "failed");
+      log(c.email, "passkey", "failed", null, req.device);
       fail(400, "Passkey could not be verified.");
     }
     const updated = store.run(
@@ -415,13 +503,12 @@ export function createApp({
     );
   });
 
-  function events(email) {
-    const rows = email
-      ? store.all(
-          "SELECT * FROM events WHERE email=? ORDER BY id DESC LIMIT 30",
-          email,
-        )
-      : store.all("SELECT * FROM events ORDER BY id DESC LIMIT 100");
+  function events(email, run) {
+    const rows = store.all(
+      "SELECT * FROM events WHERE email=? AND id>=? ORDER BY id DESC LIMIT 30",
+      email,
+      run,
+    );
     return rows.map((row) => ({ ...row, risk: JSON.parse(row.risk) }));
   }
   app.get("/api/account", signedIn, (req, res) => {
@@ -434,18 +521,29 @@ export function createApp({
         "SELECT COUNT(*) n FROM passkeys WHERE email=?",
         email,
       ).n,
-      events: events(email),
+      events: events(email, req.run),
     });
   });
-  app.get("/api/admin/events", signedIn, (req, res) => {
-    if (req.session.email !== admin)
-      fail(403, "Administrator access required.");
-    res.json(events(null));
+  adminRoutes(app, {
+    store,
+    admin,
+    signedIn,
+    now,
+    log,
+    shareUrl,
+    demo,
+    currentRun,
   });
   app.post("/api/logout", (req, res) => {
     if (req.session) {
       store.run("DELETE FROM sessions WHERE digest=?", req.session.digest);
-      log(req.session.email, req.session.method, "signed out");
+      log(
+        req.session.email,
+        req.session.method,
+        "signed out",
+        null,
+        req.device,
+      );
     }
     flows.delete(req.cookies.flow);
     res
@@ -461,13 +559,11 @@ export function createApp({
   app.use(express.static(fileURLToPath(new URL("../public", import.meta.url))));
   app.use((error, req, res, next) => {
     if (!error.status) console.error("TrustPass request failed:", error.name);
-    res
-      .status(error.status || 500)
-      .json({
-        error: error.status
-          ? error.message
-          : "The request could not be completed.",
-      });
+    res.status(error.status || 500).json({
+      error: error.status
+        ? error.message
+        : "The request could not be completed.",
+    });
   });
   return app;
 }
