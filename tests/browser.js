@@ -24,6 +24,7 @@ let driver;
 try {
   const options = new chrome.Options().addArguments(
     "--headless=new",
+    "--no-sandbox",
     "--window-size=1380,1000",
     "--disable-dev-shm-usage",
   );
