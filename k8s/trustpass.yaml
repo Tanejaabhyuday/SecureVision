@@ -1,0 +1,96 @@
+# TrustPass on Kubernetes (tested target: Docker Desktop's built-in Kubernetes).
+# Apply with:  kubectl apply -f k8s/trustpass.yaml
+# Then open:   http://localhost:3100
+---
+# Settings the app reads from environment variables (same as compose.yaml).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trustpass-config
+data:
+  # Must match the URL you open in the browser. Docker Desktop serves
+  # LoadBalancer services on localhost, so keep this as localhost:3100.
+  APP_ORIGIN: "http://localhost:3100"
+  ADMIN_EMAIL: ""
+  TRUST_PROXY: "0"
+  SMTP_URL: ""        # empty = demo mail mode (codes saved to data/latest-mail.json)
+  MAIL_FROM: ""
+---
+# Disk for the SQLite database, so data survives pod restarts.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: trustpass-data
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trustpass
+  labels:
+    app: trustpass
+spec:
+  replicas: 1            # SQLite allows one writer, so keep exactly one pod
+  strategy:
+    type: Recreate       # stop the old pod before starting the new one (shared disk)
+  selector:
+    matchLabels:
+      app: trustpass
+  template:
+    metadata:
+      labels:
+        app: trustpass
+    spec:
+      securityContext:
+        fsGroup: 1000    # the image runs as the "node" user (uid 1000)
+      containers:
+        - name: trustpass
+          image: trustpass:latest
+          imagePullPolicy: IfNotPresent   # use the image built on this machine
+          ports:
+            - containerPort: 3100
+          envFrom:
+            - configMapRef:
+                name: trustpass-config
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 3100
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 3100
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: trustpass-data
+---
+# Exposes the app at http://localhost:3100 on Docker Desktop.
+apiVersion: v1
+kind: Service
+metadata:
+  name: trustpass
+spec:
+  type: LoadBalancer
+  selector:
+    app: trustpass
+  ports:
+    - port: 3100
+      targetPort: 3100
